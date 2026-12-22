@@ -59,7 +59,14 @@ func buildCaption(text string) (caption string, sendSeparately bool) {
 func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, message string, username, firstName *string) {
 	plat := platform.DetectPlatform(message)
 
-	postURLStr := platform.NormalizePostURL(message)
+	postURL, err := resolveShareLink(ctx, message)
+	if err != nil {
+		_, _ = telegramapi.SafeSendMessage(ctx, b, &bot.SendMessageParams{ChatID: chatID, Text: messages.ThreadsDownloadFailed})
+		telegramapi.SendErrorToAdmin(ctx, b, err, "threads share link", message, &chatID, username)
+		st.RecordDownloadLogged(chatID, message, plat, "unknown", false, username, firstName)
+		return
+	}
+	postURLStr := platform.NormalizePostURL(postURL)
 
 	textSent := false
 	if cached, ok, _ := st.GetPostCache(postURLStr); ok {
@@ -88,7 +95,7 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 		_ = st.RecordCacheEvent(plat, false)
 	}
 
-	content, err := getPostContent(ctx, message)
+	content, err := getPostContent(ctx, postURL)
 	if err != nil {
 		text := messages.ThreadsDownloadFailed
 		reportToAdmin := true
