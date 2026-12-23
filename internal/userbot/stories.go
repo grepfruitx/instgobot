@@ -15,36 +15,43 @@ import (
 	"github.com/grepfruitx/instgobot/internal/telegramapi"
 )
 
-func (h *Handler) genericStoriesFailure(ctx context.Context, chatID int64, loading *loadingHandle, sourceURL string, username *string, err error) bool {
+func (h *Handler) genericStoriesFailure(ctx context.Context, from Requester, loading *loadingHandle, sourceURL, target string, err error) bool {
+	chatID := from.ChatID
 	loading.delete(ctx)
+	if text, ok := failureText(err, target, messages.StoriesNoAccessFmt); ok {
+		h.sendText(ctx, chatID, text)
+		h.record(from, sourceURL, "story", false)
+		return false
+	}
 	h.sendText(ctx, chatID, fmt.Sprintf(messages.StoriesErrorFmt, config.BotTag))
 	if err != nil {
-		telegramapi.SendErrorToAdmin(ctx, h.b, err, "telegram stories download", "", &chatID, username)
+		h.report(ctx, from, err, "telegram stories download", sourceURL)
 	}
-	h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "story", false, username, nil)
+	h.record(from, sourceURL, "story", false)
 	return false
 }
 
-func (h *Handler) DownloadStoryByID(ctx context.Context, chatID int64, username string, storyID int) bool {
+func (h *Handler) DownloadStoryByID(ctx context.Context, from Requester, username string, storyID int) bool {
+	chatID := from.ChatID
 	sourceURL := fmt.Sprintf("t.me/%s/s/%d", username, storyID)
 	loading := h.startLoading(ctx, chatID, messages.StoriesLoading)
 
 	peer, err := h.client.Peers().Resolve(ctx, username)
 	if err != nil {
-		return h.genericStoriesFailure(ctx, chatID, loading, sourceURL, &username, err)
+		return h.genericStoriesFailure(ctx, from, loading, sourceURL, username, err)
 	}
 
 	result, err := h.client.API().StoriesGetStoriesByID(ctx, &tg.StoriesGetStoriesByIDRequest{
 		Peer: peer.InputPeer(), ID: []int{storyID},
 	})
 	if err != nil {
-		return h.genericStoriesFailure(ctx, chatID, loading, sourceURL, &username, err)
+		return h.genericStoriesFailure(ctx, from, loading, sourceURL, username, err)
 	}
 
 	if len(result.Stories) == 0 {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.StoryNotFoundFmt, storyID, username, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "story", false, &username, nil)
+		h.record(from, sourceURL, "story", false)
 		return false
 	}
 
@@ -58,14 +65,14 @@ func (h *Handler) DownloadStoryByID(ctx context.Context, chatID int64, username 
 	if !ok {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.StoryNoMediaFmt, storyID, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "story", false, &username, nil)
+		h.record(from, sourceURL, "story", false)
 		return false
 	}
 
 	if err := checkSize(size); err != nil {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.StoryTooLargeFmt, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "story", false, &username, nil)
+		h.record(from, sourceURL, "story", false)
 		return false
 	}
 
@@ -73,25 +80,27 @@ func (h *Handler) DownloadStoryByID(ctx context.Context, chatID int64, username 
 	_, sendErr := h.sendDownloadedMedia(ctx, chatID, kind, stream, config.BotTag)
 	stream.Close()
 	if sendErr != nil {
-		return h.genericStoriesFailure(ctx, chatID, loading, sourceURL, &username, sendErr)
+		return h.genericStoriesFailure(ctx, from, loading, sourceURL, username, sendErr)
 	}
 
 	loading.delete(ctx)
-	h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "story", true, &username, nil)
+	h.record(from, sourceURL, "story", true)
 	return true
 }
 
-func (h *Handler) DownloadStories(ctx context.Context, chatID int64, username string) bool {
+func (h *Handler) DownloadStories(ctx context.Context, from Requester, username string) bool {
+	chatID := from.ChatID
+	sourceURL := "@" + username
 	loading := h.startLoading(ctx, chatID, messages.StoriesLoading)
 
 	peer, err := h.client.Peers().Resolve(ctx, username)
 	if err != nil {
-		return h.genericStoriesFailure(ctx, chatID, loading, username, &username, err)
+		return h.genericStoriesFailure(ctx, from, loading, sourceURL, username, err)
 	}
 
 	result, err := h.client.API().StoriesGetPeerStories(ctx, peer.InputPeer())
 	if err != nil {
-		return h.genericStoriesFailure(ctx, chatID, loading, username, &username, err)
+		return h.genericStoriesFailure(ctx, from, loading, sourceURL, username, err)
 	}
 
 	if len(result.Stories.Stories) == 0 {
@@ -100,7 +109,7 @@ func (h *Handler) DownloadStories(ctx context.Context, chatID int64, username st
 			messages.StoriesNotFoundFmt,
 			username, config.BotTag,
 		))
-		h.st.RecordDownloadLogged(chatID, username, "telegram", "story", false, &username, nil)
+		h.record(from, sourceURL, "story", false)
 		return false
 	}
 
@@ -127,7 +136,7 @@ func (h *Handler) DownloadStories(ctx context.Context, chatID int64, username st
 		}
 		if len(media) > 0 {
 			if _, err := telegramapi.SafeSendMediaGroup(ctx, h.b, &bot.SendMediaGroupParams{ChatID: chatID, Media: media, DisableNotification: true}); err != nil {
-				telegramapi.SendErrorToAdmin(ctx, h.b, err, context, "", &chatID, &username)
+				h.report(ctx, from, err, context, sourceURL)
 			}
 		}
 		for _, f := range files {
@@ -157,7 +166,7 @@ func (h *Handler) DownloadStories(ctx context.Context, chatID int64, username st
 			if errors.As(err, &tooLarge) {
 				h.sendText(ctx, chatID, fmt.Sprintf(messages.StoryTooLargeFmt, config.BotTag))
 			} else {
-				telegramapi.SendErrorToAdmin(ctx, h.b, err, "telegram stories download", "", &chatID, &username)
+				h.report(ctx, from, err, "telegram stories download", sourceURL)
 			}
 			continue
 		}
@@ -182,11 +191,11 @@ func (h *Handler) DownloadStories(ctx context.Context, chatID int64, username st
 	if successCount == 0 {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.StoriesMediaFailedFmt, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, username, "telegram", "story", false, &username, nil)
+		h.record(from, sourceURL, "story", false)
 		return false
 	}
 
 	loading.delete(ctx)
-	h.st.RecordDownloadLogged(chatID, username, "telegram", "story", true, &username, nil)
+	h.record(from, sourceURL, "story", true)
 	return true
 }

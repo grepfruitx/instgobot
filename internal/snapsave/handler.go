@@ -75,6 +75,12 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 			return
 		}
 
+		if resp.Private {
+			telegramapi.SendText(ctx, b, chatID, messages.SnapsavePrivate)
+			st.RecordDownloadLogged(chatID, message, plat, "unknown", false, username, firstName)
+			return
+		}
+
 		telegramapi.SendText(ctx, b, chatID, fmt.Sprintf(
 			messages.SnapsaveFailedFmt,
 			adminUsername,

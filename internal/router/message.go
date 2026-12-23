@@ -19,6 +19,7 @@ import (
 	"github.com/grepfruitx/instgobot/internal/snapsave"
 	"github.com/grepfruitx/instgobot/internal/telegramapi"
 	"github.com/grepfruitx/instgobot/internal/threads"
+	"github.com/grepfruitx/instgobot/internal/userbot"
 )
 
 var telegramUsernameRe = regexp.MustCompile(`^@\w{5,32}$`)
@@ -90,14 +91,15 @@ func (r *Router) handleMessage(ctx context.Context, b *bot.Bot, msg *models.Mess
 		if effectiveUserID == 0 {
 			effectiveUserID = chatID
 		}
-		r.handleTelegramContent(ctx, b, text, chatID, effectiveUserID)
+		r.handleTelegramContent(ctx, b, text, effectiveUserID, userbot.Requester{ChatID: chatID, Username: username, FirstName: firstName})
 		return
 	}
 
 	r.handleMediaURL(ctx, b, chatID, userID, text, username, firstName)
 }
 
-func (r *Router) handleTelegramContent(ctx context.Context, b *bot.Bot, text string, chatID, userID int64) {
+func (r *Router) handleTelegramContent(ctx context.Context, b *bot.Bot, text string, userID int64, from userbot.Requester) {
+	chatID := from.ChatID
 	if rl := r.limiter.CheckTelegramStories(userID, config.IsAdmin(userID)); !rl.Allowed {
 		_ = r.st.RecordRateLimitHit("tgstories")
 		minutesLeft := int(math.Ceil(time.Until(rl.ResetTime).Minutes()))
@@ -106,7 +108,7 @@ func (r *Router) handleTelegramContent(ctx context.Context, b *bot.Bot, text str
 	}
 
 	if telegramUsernameRe.MatchString(text) {
-		r.userHandler.DownloadStories(ctx, chatID, strings.TrimPrefix(text, "@"))
+		r.userHandler.DownloadStories(ctx, from, strings.TrimPrefix(text, "@"))
 		return
 	}
 
@@ -118,13 +120,13 @@ func (r *Router) handleTelegramContent(ctx context.Context, b *bot.Bot, text str
 
 	switch parsed.Type {
 	case platform.TelegramLinkPrivatePost:
-		r.userHandler.DownloadPrivateTelegramPost(ctx, chatID, parsed.ChannelID, int(parsed.MessageID))
+		r.userHandler.DownloadPrivateTelegramPost(ctx, from, parsed.ChannelID, int(parsed.MessageID))
 	case platform.TelegramLinkStory:
-		r.userHandler.DownloadStoryByID(ctx, chatID, parsed.Username, int(parsed.ID))
+		r.userHandler.DownloadStoryByID(ctx, from, parsed.Username, int(parsed.ID))
 	case platform.TelegramLinkPost:
-		r.userHandler.DownloadTelegramPost(ctx, chatID, parsed.Username, int(parsed.ID))
+		r.userHandler.DownloadTelegramPost(ctx, from, parsed.Username, int(parsed.ID))
 	default:
-		r.userHandler.DownloadStories(ctx, chatID, parsed.Username)
+		r.userHandler.DownloadStories(ctx, from, parsed.Username)
 	}
 }
 

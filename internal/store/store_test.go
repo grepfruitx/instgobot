@@ -555,3 +555,21 @@ func TestPragmasApplyToEveryPooledConnection(t *testing.T) {
 		}
 	}
 }
+
+func TestUpsertUserKeepsFirstNameWhenUnknown(t *testing.T) {
+	s := newTestStore(t)
+	username, firstName := "alice", "Alice"
+	if _, err := s.UpsertUser(7, &username, &firstName); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordError(7, "ctx", "boom", nil, &username, nil); err != nil {
+		t.Fatal(err)
+	}
+	users, err := s.GetUsers(1)
+	if err != nil || len(users) != 1 {
+		t.Fatalf("users %v, err %v", users, err)
+	}
+	if users[0].FirstName == nil || *users[0].FirstName != firstName {
+		t.Fatalf("first name lost: %v", users[0].FirstName)
+	}
+}

@@ -135,40 +135,42 @@ func (h *Handler) sendPostMessages(ctx context.Context, chatID int64, api *tg.Cl
 	return err == nil
 }
 
-func (h *Handler) genericPostFailure(ctx context.Context, chatID int64, loading *loadingHandle, sourceURL string, username *string, err error) bool {
+func (h *Handler) genericPostFailure(ctx context.Context, from Requester, loading *loadingHandle, sourceURL, target string, err error) bool {
+	chatID := from.ChatID
 	loading.delete(ctx)
-	if isNoAccessError(err) {
-		h.sendText(ctx, chatID, fmt.Sprintf(messages.ChannelNoAccessFmt, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", false, username, nil)
+	if text, ok := failureText(err, target, messages.ChannelNoAccessFmt); ok {
+		h.sendText(ctx, chatID, text)
+		h.record(from, sourceURL, "post", false)
 		return false
 	}
 	h.sendText(ctx, chatID, fmt.Sprintf(messages.PostErrorFmt, config.BotTag))
-	telegramapi.SendErrorToAdmin(ctx, h.b, err, "telegram post download", "", &chatID, username)
-	h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", false, username, nil)
+	h.report(ctx, from, err, "telegram post download", sourceURL)
+	h.record(from, sourceURL, "post", false)
 	return false
 }
 
-func (h *Handler) DownloadTelegramPost(ctx context.Context, chatID int64, username string, postID int) bool {
+func (h *Handler) DownloadTelegramPost(ctx context.Context, from Requester, username string, postID int) bool {
+	chatID := from.ChatID
 	sourceURL := fmt.Sprintf("t.me/%s/%d", username, postID)
 	loading := h.startLoading(ctx, chatID, messages.PostLoading)
 
 	peer, err := h.client.Peers().Resolve(ctx, username)
 	if err != nil {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, &username, err)
+		return h.genericPostFailure(ctx, from, loading, sourceURL, username, err)
 	}
 	channel, ok := peer.(peers.Channel)
 	if !ok {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, &username, fmt.Errorf("@%s is not a channel", username))
+		return h.genericPostFailure(ctx, from, loading, sourceURL, username, fmt.Errorf("@%s is not a channel", username))
 	}
 
 	posts, err := getPostMessages(ctx, h.client.API(), channel.InputChannel(), peer.InputPeer(), postID)
 	if err != nil {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, &username, err)
+		return h.genericPostFailure(ctx, from, loading, sourceURL, username, err)
 	}
 	if len(posts) == 0 {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.PostNotFoundByUserFmt, username, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", false, &username, nil)
+		h.record(from, sourceURL, "post", false)
 		return false
 	}
 
@@ -177,32 +179,33 @@ func (h *Handler) DownloadTelegramPost(ctx context.Context, chatID int64, userna
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.PostNoMediaFmt, config.BotTag))
 	}
 	loading.delete(ctx)
-	h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", sent, &username, nil)
+	h.record(from, sourceURL, "post", sent)
 	return sent
 }
 
-func (h *Handler) DownloadPrivateTelegramPost(ctx context.Context, chatID int64, channelChatID int64, messageID int) bool {
+func (h *Handler) DownloadPrivateTelegramPost(ctx context.Context, from Requester, channelChatID int64, messageID int) bool {
+	chatID := from.ChatID
 	sourceURL := fmt.Sprintf("t.me/c/%d/%d", -channelChatID, messageID)
 	loading := h.startLoading(ctx, chatID, messages.PostLoading)
 
 	rawID, err := rawChannelID(channelChatID)
 	if err != nil {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, nil, err)
+		return h.genericPostFailure(ctx, from, loading, sourceURL, "", err)
 	}
 
 	channel, err := h.client.Peers().ResolveChannelID(ctx, rawID)
 	if err != nil {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, nil, err)
+		return h.genericPostFailure(ctx, from, loading, sourceURL, "", err)
 	}
 
 	posts, err := getPostMessages(ctx, h.client.API(), channel.InputChannel(), channel.InputPeer(), messageID)
 	if err != nil {
-		return h.genericPostFailure(ctx, chatID, loading, sourceURL, nil, err)
+		return h.genericPostFailure(ctx, from, loading, sourceURL, "", err)
 	}
 	if len(posts) == 0 {
 		loading.delete(ctx)
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.PostNotFoundFmt, config.BotTag))
-		h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", false, nil, nil)
+		h.record(from, sourceURL, "post", false)
 		return false
 	}
 
@@ -211,7 +214,7 @@ func (h *Handler) DownloadPrivateTelegramPost(ctx context.Context, chatID int64,
 		h.sendText(ctx, chatID, fmt.Sprintf(messages.PostNoMediaFmt, config.BotTag))
 	}
 	loading.delete(ctx)
-	h.st.RecordDownloadLogged(chatID, sourceURL, "telegram", "post", sent, nil, nil)
+	h.record(from, sourceURL, "post", sent)
 	return sent
 }
 

@@ -2,6 +2,7 @@ package userbot
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"strings"
 
@@ -9,6 +10,8 @@ import (
 	"github.com/go-telegram/bot/models"
 	"github.com/gotd/td/tg"
 
+	"github.com/grepfruitx/instgobot/internal/config"
+	"github.com/grepfruitx/instgobot/internal/messages"
 	"github.com/grepfruitx/instgobot/internal/store"
 	"github.com/grepfruitx/instgobot/internal/telegramapi"
 )
@@ -21,6 +24,20 @@ type Handler struct {
 
 func New(client *Client, b *bot.Bot, st *store.Store) *Handler {
 	return &Handler{client: client, b: b, st: st}
+}
+
+type Requester struct {
+	ChatID    int64
+	Username  *string
+	FirstName *string
+}
+
+func (h *Handler) record(from Requester, sourceURL, mediaType string, success bool) {
+	h.st.RecordDownloadLogged(from.ChatID, sourceURL, "telegram", mediaType, success, from.Username, from.FirstName)
+}
+
+func (h *Handler) report(ctx context.Context, from Requester, err error, errContext, requested string) {
+	telegramapi.SendErrorToAdmin(ctx, h.b, err, errContext, requested, &from.ChatID, from.Username)
 }
 
 type loadingHandle struct {
@@ -68,16 +85,38 @@ func isNoAccessError(err error) bool {
 	if err == nil {
 		return false
 	}
-	msg := err.Error()
-	for _, substr := range []string{
+	return containsAny(err.Error(),
 		"CHANNEL_PRIVATE", "USER_NOT_PARTICIPANT", "CHAT_ADMIN_REQUIRED",
 		"CHANNEL_INVALID", "Cannot find any entity", "Could not find the input entity",
-	} {
-		if strings.Contains(msg, substr) {
+		"can't resolve PeerChannel",
+	)
+}
+
+func isNotFoundError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return containsAny(err.Error(), "USERNAME_NOT_OCCUPIED", "USERNAME_INVALID", "validate domain")
+}
+
+func containsAny(s string, substrs ...string) bool {
+	for _, substr := range substrs {
+		if strings.Contains(s, substr) {
 			return true
 		}
 	}
 	return false
+}
+
+func failureText(err error, target, noAccessFmt string) (string, bool) {
+	switch {
+	case isNoAccessError(err):
+		return fmt.Sprintf(noAccessFmt, config.BotTag), true
+	case target != "" && isNotFoundError(err):
+		return fmt.Sprintf(messages.TelegramNotFoundFmt, target, config.BotTag), true
+	default:
+		return "", false
+	}
 }
 
 func storyMediaOf(item tg.StoryItemClass) (tg.MessageMediaClass, bool) {

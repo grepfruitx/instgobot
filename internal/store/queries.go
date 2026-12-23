@@ -18,7 +18,7 @@ func (s *Store) UpsertUser(chatID int64, username, firstName *string) (uint, err
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (chat_id) DO UPDATE SET
 			username = excluded.username,
-			first_name = excluded.first_name,
+			first_name = COALESCE(excluded.first_name, users.first_name),
 			last_activity = excluded.last_activity
 		RETURNING id
 	`, username, firstName, chatID, now, now).Scan(&id).Error

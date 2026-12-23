@@ -2,9 +2,19 @@ package userbot
 
 import (
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/go-telegram/bot"
 	"github.com/gotd/td/tg"
+
+	"github.com/grepfruitx/instgobot/internal/messages"
+	"github.com/grepfruitx/instgobot/internal/store"
 )
 
 func TestRawChannelID(t *testing.T) {
@@ -115,5 +125,87 @@ func TestCheckSize(t *testing.T) {
 	}
 	if err := checkSize(60 * 1024 * 1024); err == nil {
 		t.Fatal("expected oversized media to fail")
+	}
+}
+
+func TestFailureText(t *testing.T) {
+	cases := []struct {
+		err    string
+		target string
+		want   string
+		ok     bool
+	}{
+		{"resolve: rpcDoRequest: rpc error code 400: USERNAME_NOT_OCCUPIED", "gefronv", "@gefronv", true},
+		{"validate domain: must not end with '_'", "gefronv", "@gefronv", true},
+		{"can't resolve PeerChannel{ChannelID:2532557204}", "", "закрытый канал", true},
+		{"rpc error code 400: CHANNEL_PRIVATE", "gefronv", "закрытый канал", true},
+		{"context deadline exceeded", "gefronv", "", false},
+	}
+	for _, c := range cases {
+		got, ok := failureText(errors.New(c.err), c.target, messages.ChannelNoAccessFmt)
+		if ok != c.ok || !strings.Contains(got, c.want) {
+			t.Errorf("failureText(%q) = %q, %v", c.err, got, ok)
+		}
+	}
+	if _, ok := failureText(nil, "gefronv", messages.StoriesNoAccessFmt); ok {
+		t.Error("nil error must not be classified")
+	}
+}
+
+func TestReportsNameTheRequesterNotTheTarget(t *testing.T) {
+	alice, name := "alice", "Alice"
+	cases := map[string]Requester{
+		"@alice": {ChatID: 7, Username: &alice, FirstName: &name},
+		"ID: 7":  {ChatID: 7},
+	}
+	for who, from := range cases {
+		t.Run(who, func(t *testing.T) {
+			var mu sync.Mutex
+			var texts []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				texts = append(texts, r.FormValue("text"))
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{"ok":true,"result":{"message_id":1,"date":0,"chat":{"id":1,"type":"private"}}}`)
+			}))
+			defer srv.Close()
+			b, err := bot.New("test-token", bot.WithServerURL(srv.URL), bot.WithSkipGetMe())
+			if err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.Open(filepath.Join(t.TempDir(), "test.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer st.Close()
+			h := New(nil, b, st)
+
+			h.genericStoriesFailure(t.Context(), from, &loadingHandle{h: h, chatID: 7}, "@gefronv", "gefronv", errors.New("boom"))
+			h.genericPostFailure(t.Context(), from, &loadingHandle{h: h, chatID: 7}, "t.me/c/1/2", "", errors.New("boom"))
+			all := strings.Join(texts, "\n")
+			for _, want := range []string{
+				fmt.Sprintf("У пользователя %s произошла ошибка при сообщении \"@gefronv\"", who),
+				fmt.Sprintf("У пользователя %s произошла ошибка при сообщении \"t.me/c/1/2\"", who),
+			} {
+				if !strings.Contains(all, want) {
+					t.Errorf("missing %q in:\n%s", want, all)
+				}
+			}
+
+			texts = nil
+			h.genericStoriesFailure(t.Context(), from, &loadingHandle{h: h, chatID: 7}, "@gefronv", "gefronv", errors.New("USERNAME_NOT_OCCUPIED"))
+			if len(texts) != 1 || !strings.Contains(texts[0], "Не удалось найти @gefronv") {
+				t.Errorf("expected only the user-facing text, got %q", texts)
+			}
+
+			users, err := st.GetUsers(10)
+			if err != nil || len(users) != 1 {
+				t.Fatalf("users %v, err %v", users, err)
+			}
+			if got := users[0].Username; (got == nil) != (from.Username == nil) || got != nil && *got != alice {
+				t.Errorf("stored username %v", got)
+			}
+		})
 	}
 }
