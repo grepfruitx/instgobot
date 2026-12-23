@@ -15,8 +15,10 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
+const isoLayout = "2006-01-02T15:04:05.000Z"
+
 func nowISO() string {
-	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	return time.Now().UTC().Format(isoLayout)
 }
 
 type Store struct {

@@ -86,6 +86,8 @@ func main() {
 	userHandler := userbot.New(uc, b, st)
 	rt = router.New(st, userHandler, ytHandler, adminHandler, limiter, cfg.AdminUsername)
 
+	go adminHandler.WatchDrops(ctx)
+
 	slog.Info("instgobot starting")
 	b.Start(ctx)
 

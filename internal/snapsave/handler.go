@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -31,7 +32,14 @@ func handleUnderlineEnding(text string) string {
 	return text
 }
 
-var instagramStoriesPageRe = regexp.MustCompile(`instagram\.com/stories/[^/]+/?$`)
+var (
+	instagramStoriesPageRe = regexp.MustCompile(`instagram\.com/stories/[^/]+/?$`)
+	instagramHighlightRe   = regexp.MustCompile(`instagram\.com/(?:s|stories/highlights)/[^/?]+`)
+)
+
+const maxHighlightItems = 20
+
+var download = smd.Download
 
 func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, message string, adminUsername string, username, firstName *string) {
 	plat := platform.DetectPlatform(message)
@@ -43,7 +51,8 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 		}
 	}
 
-	isEphemeralStoriesPage := instagramStoriesPageRe.MatchString(platform.NormalizePostURL(downloadTarget))
+	isHighlight := instagramHighlightRe.MatchString(downloadTarget)
+	isEphemeralStoriesPage := isHighlight || instagramStoriesPageRe.MatchString(platform.NormalizePostURL(downloadTarget))
 	var postURL *string
 	if !isEphemeralStoriesPage {
 		u := platform.NormalizePostURL(message)
@@ -67,7 +76,7 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 	}
 
 	formatted := handleUnderlineEnding(downloadTarget)
-	resp := smd.Download(formatted, &smd.Options{Retry: 3, RetryDelay: 500 * time.Millisecond, UserAgent: chromeUA})
+	resp := download(formatted, &smd.Options{Retry: 3, RetryDelay: 500 * time.Millisecond, UserAgent: chromeUA})
 
 	if !resp.Success {
 		if plat == "twitter" {
@@ -77,6 +86,9 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 
 		if resp.Private {
 			telegramapi.SendText(ctx, b, chatID, messages.SnapsavePrivate)
+			if err := st.RecordError(chatID, "snapsave download", resp.Message, &message, username, firstName); err != nil {
+				slog.Warn("failed to record error", "error", err)
+			}
 			st.RecordDownloadLogged(chatID, message, plat, "unknown", false, username, firstName)
 			return
 		}
@@ -97,8 +109,14 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 		return
 	}
 
+	items := resp.Data.Media
+	if isHighlight && len(items) > maxHighlightItems {
+		telegramapi.SendText(ctx, b, chatID, fmt.Sprintf(messages.HighlightTruncatedFmt, len(items), maxHighlightItems))
+		items = items[:maxHighlightItems]
+	}
+
 	var videos, photos []string
-	for _, m := range resp.Data.Media {
+	for _, m := range items {
 		if m.URL == "" {
 			continue
 		}

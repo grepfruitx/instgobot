@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 
 	"github.com/go-telegram/bot"
@@ -38,6 +39,12 @@ func (h *Handler) record(from Requester, sourceURL, mediaType string, success bo
 
 func (h *Handler) report(ctx context.Context, from Requester, err error, errContext, requested string) {
 	telegramapi.SendErrorToAdmin(ctx, h.b, err, errContext, requested, &from.ChatID, from.Username)
+}
+
+func (h *Handler) recordError(from Requester, err error, errContext, requested string) {
+	if recErr := h.st.RecordError(from.ChatID, errContext, err.Error(), &requested, from.Username, from.FirstName); recErr != nil {
+		slog.Warn("failed to record error", "error", recErr)
+	}
 }
 
 type loadingHandle struct {

@@ -55,6 +55,8 @@ func (h *Handler) handlePlatformToggle(ctx context.Context, chatID int64, args [
 		return
 	}
 
+	h.drops.reset(plat)
+
 	disabledNow, err := h.st.GetDisabledPlatforms()
 	statusLine := "Все платформы включены"
 	if err == nil && len(disabledNow) > 0 {

@@ -199,6 +199,11 @@ func TestReportsNameTheRequesterNotTheTarget(t *testing.T) {
 				t.Errorf("expected only the user-facing text, got %q", texts)
 			}
 
+			recent, err := st.GetRecentErrors(10)
+			if err != nil || len(recent) != 1 || recent[0].ErrorMessage != "USERNAME_NOT_OCCUPIED" {
+				t.Errorf("a failure hidden from the admin must still be in the errors table, got %v, err %v", recent, err)
+			}
+
 			users, err := st.GetUsers(10)
 			if err != nil || len(users) != 1 {
 				t.Fatalf("users %v, err %v", users, err)

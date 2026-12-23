@@ -106,7 +106,7 @@ func DetectPlatform(url string) string {
 		return "tiktok"
 	case strings.Contains(url, "instagram.com"):
 		return "instagram"
-	case strings.Contains(url, "facebook.com") || strings.Contains(url, "fb.com"):
+	case strings.Contains(url, "facebook.com") || strings.Contains(url, "fb.com") || strings.Contains(url, "fb.watch"):
 		return "facebook"
 	case strings.Contains(url, "twitter.com") || strings.Contains(url, "x.com"):
 		return "twitter"

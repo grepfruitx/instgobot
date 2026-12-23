@@ -20,10 +20,11 @@ type Handler struct {
 	uc        *userbot.Client
 	restart   func()
 	ytDlpPath string
+	drops     *dropWatch
 }
 
 func New(b *bot.Bot, st *store.Store, uc *userbot.Client, restart func(), ytDlpPath string) *Handler {
-	return &Handler{b: b, st: st, uc: uc, restart: restart, ytDlpPath: ytDlpPath}
+	return &Handler{b: b, st: st, uc: uc, restart: restart, ytDlpPath: ytDlpPath, drops: newDropWatch()}
 }
 
 func (h *Handler) send(ctx context.Context, chatID int64, text string) {

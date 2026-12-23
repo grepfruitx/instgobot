@@ -20,6 +20,7 @@ func (h *Handler) genericStoriesFailure(ctx context.Context, from Requester, loa
 	loading.delete(ctx)
 	if text, ok := failureText(err, target, messages.StoriesNoAccessFmt); ok {
 		h.sendText(ctx, chatID, text)
+		h.recordError(from, err, "telegram stories download", sourceURL)
 		h.record(from, sourceURL, "story", false)
 		return false
 	}

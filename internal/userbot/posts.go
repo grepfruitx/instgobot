@@ -140,6 +140,7 @@ func (h *Handler) genericPostFailure(ctx context.Context, from Requester, loadin
 	loading.delete(ctx)
 	if text, ok := failureText(err, target, messages.ChannelNoAccessFmt); ok {
 		h.sendText(ctx, chatID, text)
+		h.recordError(from, err, "telegram post download", sourceURL)
 		h.record(from, sourceURL, "post", false)
 		return false
 	}

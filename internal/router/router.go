@@ -60,6 +60,10 @@ func (r *Router) handleCallback(ctx context.Context, b *bot.Bot, cq *models.Call
 		return
 	}
 
+	if r.adminHandler.HandleCallback(ctx, chatID, cq.From.ID, messageID, cq.Data) {
+		return
+	}
+
 	originChatID, kind, quality, ok := youtube.ParseCallbackData(cq.Data)
 	if !ok || originChatID != chatID {
 		return
