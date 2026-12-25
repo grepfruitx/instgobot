@@ -54,7 +54,7 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 	isHighlight := instagramHighlightRe.MatchString(downloadTarget)
 	isEphemeralStoriesPage := isHighlight || instagramStoriesPageRe.MatchString(platform.NormalizePostURL(downloadTarget))
 	var postURL *string
-	if !isEphemeralStoriesPage {
+	if !isEphemeralStoriesPage && !facebookQueryIDRe.MatchString(message) {
 		u := platform.NormalizePostURL(message)
 		postURL = &u
 	}
@@ -76,7 +76,17 @@ func Process(ctx context.Context, b *bot.Bot, st *store.Store, chatID int64, mes
 	}
 
 	formatted := handleUnderlineEnding(downloadTarget)
-	resp := download(formatted, &smd.Options{Retry: 3, RetryDelay: 500 * time.Millisecond, UserAgent: chromeUA})
+	opts := &smd.Options{Retry: 3, RetryDelay: 500 * time.Millisecond, UserAgent: chromeUA}
+	if plat == "facebook" {
+		opts.Retry, opts.Timeout = facebookServiceRetry, facebookServiceTimeout
+	}
+	resp := download(formatted, opts)
+
+	if plat == "facebook" && (!resp.Success || resp.Data == nil || len(resp.Data.Media) == 0) {
+		if resp = recoverFacebook(ctx, b, st, chatID, message, adminUsername, resp, username, firstName); resp == nil {
+			return
+		}
+	}
 
 	if !resp.Success {
 		if plat == "twitter" {

@@ -20,6 +20,7 @@ import (
 	"github.com/grepfruitx/instgobot/internal/messages"
 	"github.com/grepfruitx/instgobot/internal/ratelimit"
 	"github.com/grepfruitx/instgobot/internal/router"
+	"github.com/grepfruitx/instgobot/internal/snapsave"
 	"github.com/grepfruitx/instgobot/internal/store"
 	"github.com/grepfruitx/instgobot/internal/telegramapi"
 	"github.com/grepfruitx/instgobot/internal/userbot"
@@ -76,6 +77,7 @@ func main() {
 		cancel()
 	}()
 
+	snapsave.SetYtDlpPath(cfg.YtDlpPath)
 	ytHandler := youtube.New(b, st, c, limiter, cfg)
 	adminHandler := admin.New(b, st, uc, func() {
 		select {
