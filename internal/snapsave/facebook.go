@@ -20,7 +20,6 @@ import (
 
 	smd "github.com/grepfruitx/snapmedia-downloader"
 
-	"github.com/grepfruitx/instgobot/internal/config"
 	"github.com/grepfruitx/instgobot/internal/media"
 	"github.com/grepfruitx/instgobot/internal/messages"
 	"github.com/grepfruitx/instgobot/internal/store"
@@ -169,7 +168,6 @@ func recoverFacebook(ctx context.Context, b *bot.Bot, st *store.Store, chatID in
 		sent, _ := media.ProcessSinglePhoto(ctx, b, st, chatID, preview.Cover, media.Post{
 			Platform: "facebook",
 			Username: username,
-			Caption:  messages.FacebookCoverOnly + "\n\n" + config.BotTag,
 		})
 		if isVideo {
 			telegramapi.SendErrorToAdmin(ctx, b, cause, "snapsave download", message, &chatID, username)

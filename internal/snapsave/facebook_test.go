@@ -14,6 +14,7 @@ import (
 
 	smd "github.com/grepfruitx/snapmedia-downloader"
 
+	"github.com/grepfruitx/instgobot/internal/config"
 	"github.com/grepfruitx/instgobot/internal/messages"
 	"github.com/grepfruitx/instgobot/internal/store"
 )
@@ -77,8 +78,8 @@ func TestFacebookFallback(t *testing.T) {
 	}{
 		"video":          {link: reel, method: "sendVideo", success: true},
 		"empty response": {link: reel, response: smd.Response{Success: true}, method: "sendVideo", success: true},
-		"cover":          {link: post, videoErr: noVideo, preview: facebookPreview{Cover: "cdn"}, method: "sendPhoto", text: messages.FacebookCoverOnly, success: true},
-		"reel cover":     {link: reel, videoErr: noVideo, preview: facebookPreview{Cover: "cdn"}, method: "sendPhoto", text: messages.FacebookCoverOnly},
+		"cover":          {link: post, videoErr: noVideo, preview: facebookPreview{Cover: "cdn"}, method: "sendPhoto", text: config.BotTag, success: true},
+		"reel cover":     {link: reel, videoErr: noVideo, preview: facebookPreview{Cover: "cdn"}, method: "sendPhoto", text: config.BotTag},
 		"login":          {link: post, videoErr: noVideo, preview: facebookPreview{Login: true}, method: "sendMessage", text: messages.FacebookClosed, errors: 1},
 		"private":        {link: reel, response: smd.Response{Private: true}, videoErr: noVideo, pageErr: noVideo, method: "sendMessage", text: messages.FacebookClosed, errors: 1},
 		"profile":        {link: post, videoErr: noVideo, preview: facebookPreview{NotPost: true}, method: "sendMessage", text: messages.FacebookNotPost, errors: 1},
